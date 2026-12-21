@@ -1,0 +1,75 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String?
+  email        String    @unique
+  passwordHash String
+
+  monitors     Monitor[]
+
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+model Monitor {
+  id              String     @id @default(cuid())
+  userId          String
+  name            String
+  url             String
+  intervalSeconds Int        @default(300)
+  timeoutMs       Int        @default(10000)
+  expectedStatus  Int        @default(200)
+  isActive        Boolean    @default(true)
+
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  checks          Check[]
+  incidents       Incident[]
+
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([isActive])
+}
+
+model Check {
+  id           String   @id @default(cuid())
+  monitorId    String
+  checkedAt    DateTime @default(now()) @db.Timestamptz(3)
+  statusCode   Int?
+  latencyMs    Int?
+  success      Boolean
+  errorType    String?
+  errorMessage String?
+
+  monitor      Monitor  @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId, checkedAt(sort: Desc)])
+}
+
+model Incident {
+  id         String         @id @default(cuid())
+  monitorId  String
+  startedAt  DateTime       @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime?      @db.Timestamptz(3)
+  status     IncidentStatus @default(OPEN)
+
+  monitor    Monitor        @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId, status])
+  @@index([startedAt])
+}
+
+enum IncidentStatus {
+  OPEN
+  RESOLVED
+}
