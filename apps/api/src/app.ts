@@ -9,6 +9,9 @@ import { createAuthService } from './modules/auth/auth.service.js';
 import { createTokenService } from './modules/auth/jwt.js';
 import { createPasswordHasher, type PasswordHasher } from './modules/auth/password.js';
 import type { UserStore } from './modules/auth/user.store.js';
+import { createMonitorRouter } from './modules/monitors/monitor.routes.js';
+import { createMonitorService } from './modules/monitors/monitor.service.js';
+import type { MonitorStore } from './modules/monitors/monitor.store.js';
 
 /**
  * Everything the app needs from the outside world. `index.ts` supplies the real
@@ -18,13 +21,14 @@ import type { UserStore } from './modules/auth/user.store.js';
 export interface AppDependencies {
   config: AppConfig;
   users: UserStore;
+  monitors: MonitorStore;
   /** Resolves if the database answers, rejects otherwise. Backs GET /health/db. */
   checkDatabase: () => Promise<void>;
   /** Optional override (the tests use cheaper Argon2 settings). Defaults to production settings. */
   passwordHasher?: PasswordHasher;
 }
 
-export function createApp({ config, users, checkDatabase, passwordHasher }: AppDependencies): Express {
+export function createApp({ config, users, monitors, checkDatabase, passwordHasher }: AppDependencies): Express {
   const app = express();
 
   app.use(helmet());
@@ -67,13 +71,14 @@ export function createApp({ config, users, checkDatabase, passwordHasher }: AppD
     passwords: passwordHasher ?? createPasswordHasher(),
     tokens,
   });
+  const requireAuth = createRequireAuth(tokens); // shared by every protected router
   // Separate limiters = separate counters: hammering /login never uses up /register's budget.
   // GET /api/auth/me and the health endpoints are intentionally not rate limited.
   app.use(
     '/api/auth',
     createAuthRouter({
       authService,
-      requireAuth: createRequireAuth(tokens),
+      requireAuth,
       loginRateLimit: createRateLimiter(config.rateLimit.login, 'Too many login attempts. Please try again later.'),
       registerRateLimit: createRateLimiter(
         config.rateLimit.register,
@@ -81,6 +86,9 @@ export function createApp({ config, users, checkDatabase, passwordHasher }: AppD
       ),
     }),
   );
+
+  // Monitor management: every route in this router requires authentication.
+  app.use('/api/monitors', createMonitorRouter({ monitorService: createMonitorService({ monitors }), requireAuth }));
 
   // Must come last: unknown routes, then the single place where errors become responses.
   app.use(notFoundHandler);

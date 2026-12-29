@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from 'express';
+import { noStore } from '../../middleware/no-store.js';
 import { getAuth } from './auth.middleware.js';
 import { loginSchema, registerSchema } from './auth.schemas.js';
 import type { AuthService } from './auth.service.js';
@@ -11,12 +12,6 @@ export interface AuthRouterDeps {
   /** Throttles POST /login. Same placement: guards the expensive password verification. */
   loginRateLimit: RequestHandler;
 }
-
-// Responses here contain tokens and personal data: tell browsers and proxies not to store them.
-const noStore: RequestHandler = (_req, res, next) => {
-  res.set('Cache-Control', 'no-store');
-  next();
-};
 
 /**
  * HTTP layer only: parse + validate the request, call the service, shape the

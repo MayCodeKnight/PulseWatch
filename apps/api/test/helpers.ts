@@ -10,6 +10,7 @@ import {
   type UserStore,
   type UserWithCredentials,
 } from '../src/modules/auth/user.store.js';
+import type { Monitor, MonitorStore } from '../src/modules/monitors/monitor.store.js';
 
 /** Same algorithm (Argon2id) as production, but cheap enough for a fast test suite. */
 export const TEST_ARGON2 = { memoryCost: 1024, timeCost: 1, parallelism: 1 } as const;
@@ -76,6 +77,77 @@ export function createInMemoryUserStore() {
   return { store, users };
 }
 
+/** A stored monitor: the public fields plus the owner. */
+export type MonitorRecord = Monitor & { userId: string };
+
+/**
+ * A MonitorStore backed by a Map. It mirrors what the database does: filters every operation by
+ * owner, sorts by (createdAt DESC, id DESC), applies the column defaults (300 s / 10 000 ms /
+ * 200 / active), and returns a copy of the row INCLUDING `userId` - the worst case for a store
+ * that leaks, so the tests prove the service never passes it on.
+ * `now` lets a test give several monitors the very same createdAt (to exercise the id tie-break).
+ */
+export function createInMemoryMonitorStore(options: { now?: () => Date } = {}) {
+  const now = options.now ?? (() => new Date());
+  const rows = new Map<string, MonitorRecord>();
+
+  const store: MonitorStore = {
+    async create(ownerId, data) {
+      const timestamp = now();
+      const record: MonitorRecord = {
+        id: randomUUID(),
+        userId: ownerId,
+        name: data.name,
+        url: data.url,
+        intervalSeconds: data.intervalSeconds ?? 300,
+        timeoutMs: data.timeoutMs ?? 10_000,
+        expectedStatus: data.expectedStatus ?? 200,
+        isActive: true,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      rows.set(record.id, record);
+      return { ...record };
+    },
+    async list(ownerId, { limit, after }) {
+      return [...rows.values()]
+        .filter((row) => row.userId === ownerId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .filter(
+          (row) =>
+            !after ||
+            row.createdAt.getTime() < after.createdAt.getTime() ||
+            (row.createdAt.getTime() === after.createdAt.getTime() && row.id < after.id),
+        )
+        .slice(0, limit)
+        .map((row) => ({ ...row }));
+    },
+    async findById(ownerId, id) {
+      const row = rows.get(id);
+      return row && row.userId === ownerId ? { ...row } : null;
+    },
+    async update(ownerId, id, patch) {
+      const row = rows.get(id);
+      if (!row || row.userId !== ownerId) return null;
+      for (const [key, value] of Object.entries(patch)) {
+        if (value !== undefined && key in { name: 1, url: 1, intervalSeconds: 1, timeoutMs: 1, expectedStatus: 1, isActive: 1 }) {
+          (row as unknown as Record<string, unknown>)[key] = value;
+        }
+      }
+      row.updatedAt = now();
+      return { ...row };
+    },
+    async remove(ownerId, id) {
+      const row = rows.get(id);
+      if (!row || row.userId !== ownerId) return false;
+      rows.delete(id);
+      return true;
+    },
+  };
+
+  return { store, rows };
+}
+
 export interface ApiResponse {
   status: number;
   headers: Headers;
@@ -91,10 +163,15 @@ export interface TestServer {
   config: AppConfig;
   users: Map<string, UserWithCredentials>;
   store: UserStore;
+  monitorStore: MonitorStore;
   get(path: string, headers?: Record<string, string>): Promise<ApiResponse>;
   postJson(path: string, body: unknown, headers?: Record<string, string>): Promise<ApiResponse>;
+  patchJson(path: string, body: unknown, headers?: Record<string, string>): Promise<ApiResponse>;
+  delete(path: string, headers?: Record<string, string>): Promise<ApiResponse>;
+  /** The monitors held by the in-memory store (only meaningful when no custom store was supplied). */
+  monitorRows: Map<string, MonitorRecord>;
   /** Sends `rawBody` exactly as given (for malformed-JSON and wrong-content-type tests). */
-  postRaw(path: string, rawBody: string, contentType: string): Promise<ApiResponse>;
+  postRaw(path: string, rawBody: string, contentType: string, headers?: Record<string, string>): Promise<ApiResponse>;
   register(overrides?: Record<string, unknown>): Promise<ApiResponse>;
   /** Registers (if needed) and logs in; returns the access token and user id. */
   loginAs(email?: string): Promise<{ token: string; userId: string }>;
@@ -104,6 +181,9 @@ export interface TestServer {
 export interface TestServerOptions {
   config?: AppConfig;
   store?: UserStore;
+  monitors?: MonitorStore;
+  /** Clock for the in-memory monitor store (ignored when `monitors` is supplied). */
+  monitorClock?: () => Date;
   passwordHasher?: PasswordHasher;
   checkDatabase?: () => Promise<void>;
 }
@@ -112,10 +192,13 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
   const config = options.config ?? createTestConfig();
   const memory = createInMemoryUserStore();
   const store = options.store ?? memory.store;
+  const memoryMonitors = createInMemoryMonitorStore({ now: options.monitorClock });
+  const monitorStore = options.monitors ?? memoryMonitors.store;
 
   const app = createApp({
     config,
     users: store,
+    monitors: monitorStore,
     checkDatabase: options.checkDatabase ?? (async () => undefined),
     passwordHasher: options.passwordHasher ?? createPasswordHasher(TEST_ARGON2),
   });
@@ -142,6 +225,8 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     config,
     users: memory.users,
     store,
+    monitorStore,
+    monitorRows: memoryMonitors.rows,
     get: (path, headers = {}) => send(path, { method: 'GET', headers }),
     postJson: (path, body, headers = {}) =>
       send(path, {
@@ -149,8 +234,15 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
         headers: { 'content-type': 'application/json', ...headers },
         body: JSON.stringify(body),
       }),
-    postRaw: (path, rawBody, contentType) =>
-      send(path, { method: 'POST', headers: { 'content-type': contentType }, body: rawBody }),
+    patchJson: (path, body, headers = {}) =>
+      send(path, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      }),
+    delete: (path, headers = {}) => send(path, { method: 'DELETE', headers }),
+    postRaw: (path, rawBody, contentType, headers = {}) =>
+      send(path, { method: 'POST', headers: { 'content-type': contentType, ...headers }, body: rawBody }),
     register: (overrides = {}) =>
       api.postJson('/api/auth/register', {
         name: 'Alice Example',
