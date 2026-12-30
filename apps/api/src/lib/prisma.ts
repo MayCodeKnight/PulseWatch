@@ -11,6 +11,11 @@ if (!databaseUrl) {
 
 const adapter = new PrismaPg({
   connectionString: databaseUrl,
+  // The session must be UTC. The adapter (7.10.1) sends timestamps as UTC clock time without an
+  // offset, and reads them back ignoring the offset. In any other session time zone, every stored
+  // instant (createdAt, updatedAt, checkedAt) is silently off by the server's UTC offset.
+  // Any other process that connects with this adapter needs the same setting.
+  options: '-c TimeZone=UTC',
 });
 
 export const prisma = new PrismaClient({

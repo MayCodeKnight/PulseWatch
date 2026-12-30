@@ -5,13 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "build:deps": "npm run build --workspace=@pulsewatch/health-engine",
+    "prebuild": "npm run build:deps",
     "build": "tsc -p tsconfig.build.json",
+    "pretypecheck": "npm run build:deps",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test \"test/**/*.test.ts\""
+    "pretest": "npm run build:deps",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "precheck:run": "npm run build:deps",
+    "check:run": "tsx src/scripts/run-check.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@pulsewatch/health-engine": "*",
     "argon2": "^0.45.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
