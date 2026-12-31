@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MonitorMissingError, type HealthCheckResult } from '@pulsewatch/health-engine';
-import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '@pulsewatch/database';
 import { createPrismaCheckStore } from '../src/modules/checks/check.repository.js';
 
 const result: HealthCheckResult = {

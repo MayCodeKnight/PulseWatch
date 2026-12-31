@@ -1,4 +1,4 @@
-import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '@pulsewatch/database';
 import { DuplicateEmailError, type UserStore } from './user.store.js';
 
 /**

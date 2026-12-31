@@ -4,10 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "npm run build:deps",
     "dev": "tsx watch src/index.ts",
-    "build:deps": "npm run build --workspace=@pulsewatch/health-engine",
+    "build:deps": "npm run build --workspace=@pulsewatch/database --workspace=@pulsewatch/queue --workspace=@pulsewatch/health-engine",
     "prebuild": "npm run build:deps",
     "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/src/index.js",
     "pretypecheck": "npm run build:deps",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "npm run build:deps",
@@ -16,9 +18,9 @@
     "check:run": "tsx src/scripts/run-check.ts"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.10.1",
-    "@prisma/client": "^7.10.1",
+    "@pulsewatch/database": "*",
     "@pulsewatch/health-engine": "*",
+    "@pulsewatch/queue": "*",
     "argon2": "^0.45.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
@@ -26,15 +28,12 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^8.3.0",
     "jose": "^6.3.1",
-    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.5",
-    "@types/pg": "^8.23.1",
-    "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

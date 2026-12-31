@@ -1,4 +1,4 @@
-import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '@pulsewatch/database';
 import { OwnerNotFoundError, type MonitorPatch, type MonitorStore, type NewMonitor } from './monitor.store.js';
 
 /**

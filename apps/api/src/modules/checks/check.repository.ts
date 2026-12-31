@@ -1,5 +1,5 @@
 import { MonitorMissingError, type CheckStore } from '@pulsewatch/health-engine';
-import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '@pulsewatch/database';
 
 /**
  * The Prisma implementation of the engine's `CheckStore`: one finished check, one INSERT.

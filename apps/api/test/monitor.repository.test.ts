@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '@pulsewatch/database';
 import { AppError } from '../src/lib/errors.js';
 import { decodeCursor, encodeCursor } from '../src/modules/monitors/monitor.cursor.js';
 import { createPrismaMonitorStore } from '../src/modules/monitors/monitor.repository.js';

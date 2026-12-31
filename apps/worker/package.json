@@ -4,11 +4,22 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:deps": "npm run build --workspace=@pulsewatch/database --workspace=@pulsewatch/queue",
+    "predev": "npm run build:deps",
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "prebuild": "npm run build:deps",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "pretypecheck": "npm run build:deps",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build:deps",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "precheck:infra": "npm run build:deps",
+    "check:infra": "tsx src/check-infrastructure.ts"
   },
   "dependencies": {
+    "@pulsewatch/database": "*",
+    "@pulsewatch/queue": "*",
     "bullmq": "^6.4.2",
     "dotenv": "^18.0.9",
     "ioredis": "^6.0.0"

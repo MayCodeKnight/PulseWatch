@@ -6,7 +6,6 @@
   },
   "include": [
     "src/**/*.ts",
-    "test/**/*.ts",
-    "prisma.config.ts"
+    "test/**/*.ts"
   ]
 }

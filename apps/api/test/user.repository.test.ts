@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '@pulsewatch/database';
 import { createPrismaUserStore } from '../src/modules/auth/user.repository.js';
 import { DuplicateEmailError } from '../src/modules/auth/user.store.js';
 
