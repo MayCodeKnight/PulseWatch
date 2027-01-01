@@ -14,10 +14,11 @@
   },
   "scripts": {
     "generate": "prisma generate",
+    "prebuild": "npm run build --workspace=@pulsewatch/health-engine",
     "build": "prisma generate && tsc -p tsconfig.build.json",
-    "pretypecheck": "npm run generate",
+    "pretypecheck": "npm run build --workspace=@pulsewatch/health-engine && npm run generate",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "pretest": "npm run generate",
+    "pretest": "npm run build --workspace=@pulsewatch/health-engine && npm run generate",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "validate": "prisma validate",
     "migrate:status": "prisma migrate status",
@@ -27,6 +28,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@pulsewatch/health-engine": "*",
     "pg": "^8.23.1"
   },
   "devDependencies": {

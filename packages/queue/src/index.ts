@@ -12,6 +12,10 @@ export {
 } from './redis.js';
 export {
   createHealthCheckQueue,
+  healthCheckJobSchema,
+  isMonitorSchedulerId,
+  monitorIdSchema,
+  schedulerIdFor,
   HEALTH_CHECK_JOB,
   HEALTH_CHECK_JOB_OPTIONS,
   HEALTH_CHECK_QUEUE,

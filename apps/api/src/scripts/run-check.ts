@@ -61,7 +61,7 @@ async function main(): Promise<number> {
 async function checkStoredMonitor(id: string, save: boolean): Promise<number> {
   // Imported here, so that checking a plain URL needs no database at all.
   const { prisma } = await import('../lib/prisma.js');
-  const { createPrismaCheckStore } = await import('../modules/checks/check.repository.js');
+  const { createPrismaCheckStore } = await import('@pulsewatch/database');
   try {
     const monitor = await prisma.monitor.findUnique({
       where: { id },

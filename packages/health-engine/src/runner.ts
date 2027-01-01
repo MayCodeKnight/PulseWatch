@@ -3,11 +3,11 @@ import type { HealthCheckResult, HealthCheckTarget } from './types.js';
 
 /**
  * Where results are stored. The engine only knows this interface; the Prisma implementation lives
- * in the API app, and tests use an in-memory one.
+ * in @pulsewatch/database, and tests use an in-memory one.
  */
 export interface CheckStore {
   /** Saves one result. Rejects with `MonitorMissingError` if the monitor no longer exists. */
-  save(result: HealthCheckResult): Promise<void>;
+  save(result: HealthCheckResult): Promise<unknown>;
 }
 
 /** The monitor was deleted while its check was running, so there is nothing to attach a result to. */

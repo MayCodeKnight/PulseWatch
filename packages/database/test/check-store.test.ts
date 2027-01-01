@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MonitorMissingError, type HealthCheckResult } from '@pulsewatch/health-engine';
-import { Prisma, type PrismaClient } from '@pulsewatch/database';
-import { createPrismaCheckStore } from '../src/modules/checks/check.repository.js';
+import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import { createPrismaCheckStore } from '../src/check-store.js';
 
 const result: HealthCheckResult = {
   monitorId: 'm1',
@@ -14,14 +14,14 @@ const result: HealthCheckResult = {
   errorMessage: 'The server refused the connection',
 };
 
-function fakeDb(failWith?: unknown) {
+function fakeDb({ inserted = 1, failWith }: { inserted?: number; failWith?: unknown } = {}) {
   const calls: unknown[] = [];
   const db = {
     check: {
-      async create(args: unknown) {
+      async createMany(args: unknown) {
         calls.push(args);
         if (failWith) throw failWith;
-        return { id: 'c1' };
+        return { count: inserted };
       },
     },
   } as unknown as Pick<PrismaClient, 'check'>;
@@ -34,19 +34,29 @@ describe('Prisma check store', () => {
   it('writes exactly the columns of a result, in a single insert', async () => {
     const { db, calls } = fakeDb();
     // An extra property must not reach the database.
-    await createPrismaCheckStore(db).save({ ...result, id: 'chosen-by-caller' } as HealthCheckResult);
+    const outcome = await createPrismaCheckStore(db).save({ ...result, id: 'smuggled' } as HealthCheckResult);
 
-    assert.deepEqual(calls, [{ data: result, select: { id: true } }]);
+    assert.equal(outcome, 'saved');
+    assert.deepEqual(calls, [{ data: [result], skipDuplicates: true }]);
+  });
+
+  it('uses a given id as the primary key and reports a repeat as a duplicate', async () => {
+    const first = fakeDb();
+    assert.equal(await createPrismaCheckStore(first.db).save(result, { id: 'chk_1' }), 'saved');
+    assert.deepEqual(first.calls, [{ data: [{ id: 'chk_1', ...result }], skipDuplicates: true }]);
+
+    const again = fakeDb({ inserted: 0 });
+    assert.equal(await createPrismaCheckStore(again.db).save(result, { id: 'chk_1' }), 'duplicate');
   });
 
   it('reports a monitor that no longer exists as such', async () => {
-    const { db } = fakeDb(prismaError('P2003'));
+    const { db } = fakeDb({ failWith: prismaError('P2003') });
     await assert.rejects(createPrismaCheckStore(db).save(result), MonitorMissingError);
   });
 
   it('passes every other database error on unchanged', async () => {
-    for (const error of [prismaError('P2002'), new Error('connection refused')]) {
-      const { db } = fakeDb(error);
+    for (const error of [prismaError('P2024'), new Error('connection refused')]) {
+      const { db } = fakeDb({ failWith: error });
       await assert.rejects(createPrismaCheckStore(db).save(result), (thrown) => thrown === error);
     }
   });

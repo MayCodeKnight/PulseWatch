@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:deps": "npm run build --workspace=@pulsewatch/database --workspace=@pulsewatch/queue",
+    "build:deps": "npm run build --workspace=@pulsewatch/database --workspace=@pulsewatch/health-engine --workspace=@pulsewatch/queue",
     "predev": "npm run build:deps",
     "dev": "tsx watch src/index.ts",
     "prebuild": "npm run build:deps",
@@ -15,14 +15,18 @@
     "pretest": "npm run build:deps",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "precheck:infra": "npm run build:deps",
-    "check:infra": "tsx src/check-infrastructure.ts"
+    "check:infra": "tsx src/check-infrastructure.ts",
+    "test:integration": "node --import tsx --test --test-concurrency=1 \"test/**/*.integration.ts\"",
+    "pretest:integration": "npm run build:deps"
   },
   "dependencies": {
     "@pulsewatch/database": "*",
+    "@pulsewatch/health-engine": "*",
     "@pulsewatch/queue": "*",
     "bullmq": "^6.4.2",
     "dotenv": "^18.0.9",
-    "ioredis": "^6.0.0"
+    "ioredis": "^6.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
