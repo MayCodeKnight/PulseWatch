@@ -6,7 +6,7 @@ API uptime and performance monitoring. A TypeScript monorepo with npm workspaces
 
 | Workspace | Responsibility | Depends on |
 |---|---|---|
-| `apps/api` | HTTP API: authentication and monitor management. Never creates or changes schedules. | database, queue, health-engine |
+| `apps/api` | HTTP API: authentication, monitor management and metrics. Never creates or changes schedules. | database, queue, health-engine |
 | `apps/worker` | Background process: keeps the check schedules in Redis and runs the checks. | database, queue, health-engine |
 | `packages/database` | Prisma schema, migrations, Prisma CLI config, the one function that builds a `PrismaClient`, and check-result storage. | health-engine |
 | `packages/queue` | Redis settings and connections; the health-check queue's names, job schema and options. | - |
@@ -86,6 +86,97 @@ Running several workers is safe for results. Each one reconciles, so a schedule 
 removed can briefly be created again from an older read; its jobs are skipped and the next cycle
 removes it.
 
+## Metrics
+
+`GET /api/monitors/:id/metrics?period=24h|7d|30d` (default `24h`). It needs the owner's access
+token. A monitor that does not exist and one that is somebody else's give the same 404.
+
+The window is rolling and ends when the request is made: `from <= checkedAt < to`, in UTC.
+
+```json
+{
+  "metrics": {
+    "monitorId": "cmb1x2y3z0000abcd1234efgh",
+    "period": "24h",
+    "window": { "from": "2027-01-14T09:30:00.000Z", "to": "2027-01-15T09:30:00.000Z" },
+    "checks": { "total": 1438, "successful": 1425, "failed": 10, "excluded": 3 },
+    "availability": { "eligibleChecks": 1435, "uptimePercentage": 99.3031, "downtimePercentage": 0.6969 },
+    "latencyMs": { "sampleCount": 1425, "average": 187.42, "min": 91, "max": 2210, "p50": 164, "p95": 402.8, "p99": 911.52 },
+    "freshness": {
+      "status": "FRESH",
+      "latestCheckAt": "2027-01-15T09:29:21.000Z",
+      "secondsSinceLastCheck": 39,
+      "staleAfterSeconds": 90
+    },
+    "coverage": {
+      "unavailableReason": null,
+      "assessedFrom": "2027-01-14T09:30:00.000Z",
+      "partial": false,
+      "intervalSeconds": 60,
+      "expectedChecks": 1440,
+      "observedChecks": 1438,
+      "coveragePercentage": 99.86,
+      "gapThresholdSeconds": 90,
+      "gapCount": 1,
+      "longestGapSeconds": 181
+    }
+  }
+}
+```
+
+A figure that cannot be computed is `null`, never 0.
+
+### Availability
+
+**This is an estimate from checks, not measured wall-clock availability.**
+`uptimePercentage` is the share of eligible checks that succeeded. An outage shorter than the
+check interval can be missed entirely, and one failed check says nothing about how long the
+failure lasted. All checks come from one place, so a network or DNS problem near the worker looks
+like downtime.
+
+`uptimePercentage = successful / (successful + failed)`, and `downtimePercentage` is the rest.
+
+| Check outcome | Counts as | Why |
+|---|---|---|
+| success | `successful` | Expected status received |
+| `HTTP_STATUS` | `failed` | Answered with another status |
+| `TIMEOUT` | `failed` | No answer in time, whichever step was slow |
+| `CONNECTION_REFUSED`, `CONNECTION_RESET` | `failed` | The connection was refused or dropped |
+| `NETWORK_UNREACHABLE`, `DNS_FAILURE` | `failed` | A visitor could not reach it either (see the caveat above) |
+| `TLS_ERROR`, `INVALID_RESPONSE` | `failed` | No secure or valid HTTP exchange |
+| `INVALID_CONFIG`, `INVALID_URL` | `excluded` | The monitor's settings prevent the request |
+| `BLOCKED_DESTINATION` | `excluded` | PulseWatch refuses the address (SSRF protection) |
+| `INTERNAL_ERROR` | `excluded` | Our fault |
+| a failure with no or an unknown type | `excluded` | Never assumed to be downtime |
+
+### Latency
+
+From successful checks that have a latency, in milliseconds, measured from the start of the check
+(DNS included) until the response headers. Percentiles use PostgreSQL's `percentile_cont`, which
+interpolates linearly between the two nearest samples, so they need not be observed values. With
+few samples (see `sampleCount`) p95 and p99 are close to the maximum.
+
+### Freshness and gaps
+
+Missing checks are **not** failures: they do not change availability.
+
+- `freshness.status`: `FRESH` if the last check is at most 1.5 intervals old, `STALE` if older,
+  `PENDING` if the monitor was created or changed too recently to tell, `PAUSED`.
+  `latestCheckAt` can lie before the window.
+- `coverage` compares checks with the schedule. Past intervals and pauses are **not stored**, so
+  only the time since the monitor was last changed can be assessed: `assessedFrom`, with
+  `partial: true` when that is later than the window's start. Any change counts, also a rename.
+  A gap is more than 1.5 intervals without a check, including before the first and up to now.
+  `expectedChecks` counts the whole intervals in the assessed part, so it is only accurate to
+  within one check (a new schedule also runs at once). `coveragePercentage` is capped at 100, which
+  on a short assessed part can hide one missed check; `gapCount` is the better signal there.
+- `coverage` is empty, with `unavailableReason`, for a paused monitor (`MONITOR_PAUSED`) and
+  within one interval of a change (`RECENTLY_CHANGED`).
+- `checks.total` covers the whole window, `coverage.observedChecks` only the assessed part.
+
+A gap means no result was stored: the worker or Redis was down, the worker was overloaded, or
+saving failed. The metrics cannot tell which.
+
 ## Check connectivity
 
 | What | How |
@@ -134,5 +225,5 @@ npm run test:integration                    # needs a running Redis and a migrat
 ```
 
 The integration tests use `DATABASE_URL` from the environment, else from `apps/worker/.env` or
-`apps/api/.env`. They create their own user and monitors and delete them afterwards, and use their
-own Redis key prefix.
+`apps/api/.env`. They create their own users and monitors and delete them afterwards, and the
+worker's tests use their own Redis key prefix.

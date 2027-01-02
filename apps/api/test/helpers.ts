@@ -10,6 +10,7 @@ import {
   type UserStore,
   type UserWithCredentials,
 } from '../src/modules/auth/user.store.js';
+import type { MetricsStore } from '../src/modules/metrics/metrics.store.js';
 import type { Monitor, MonitorStore } from '../src/modules/monitors/monitor.store.js';
 
 /** Same algorithm (Argon2id) as production, but cheap enough for a fast test suite. */
@@ -148,6 +149,22 @@ export function createInMemoryMonitorStore(options: { now?: () => Date } = {}) {
   return { store, rows };
 }
 
+/** A MetricsStore for a history with no checks in it. */
+export const emptyMetricsStore: MetricsStore = {
+  async read(_ownerId, { assessment }) {
+    return {
+      aggregates: {
+        total: 0,
+        successful: 0,
+        failed: 0,
+        latency: { sampleCount: 0, average: null, min: null, max: null, p50: null, p95: null, p99: null },
+      },
+      latestCheckAt: null,
+      spacing: assessment && { observed: 0, gapCount: 0, longestSeconds: 0 },
+    };
+  },
+};
+
 export interface ApiResponse {
   status: number;
   headers: Headers;
@@ -182,6 +199,9 @@ export interface TestServerOptions {
   config?: AppConfig;
   store?: UserStore;
   monitors?: MonitorStore;
+  metrics?: MetricsStore;
+  /** The clock of the metrics windows. */
+  now?: () => Date;
   /** Clock for the in-memory monitor store (ignored when `monitors` is supplied). */
   monitorClock?: () => Date;
   passwordHasher?: PasswordHasher;
@@ -199,6 +219,8 @@ export async function startTestServer(options: TestServerOptions = {}): Promise<
     config,
     users: store,
     monitors: monitorStore,
+    metrics: options.metrics ?? emptyMetricsStore,
+    now: options.now,
     checkDatabase: options.checkDatabase ?? (async () => undefined),
     passwordHasher: options.passwordHasher ?? createPasswordHasher(TEST_ARGON2),
   });

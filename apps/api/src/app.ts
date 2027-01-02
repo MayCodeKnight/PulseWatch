@@ -9,6 +9,8 @@ import { createAuthService } from './modules/auth/auth.service.js';
 import { createTokenService } from './modules/auth/jwt.js';
 import { createPasswordHasher, type PasswordHasher } from './modules/auth/password.js';
 import type { UserStore } from './modules/auth/user.store.js';
+import { createMetricsService } from './modules/metrics/metrics.service.js';
+import type { MetricsStore } from './modules/metrics/metrics.store.js';
 import { createMonitorRouter } from './modules/monitors/monitor.routes.js';
 import { createMonitorService } from './modules/monitors/monitor.service.js';
 import type { MonitorStore } from './modules/monitors/monitor.store.js';
@@ -22,13 +24,25 @@ export interface AppDependencies {
   config: AppConfig;
   users: UserStore;
   monitors: MonitorStore;
+  /** Aggregated check history. Backs GET /api/monitors/:id/metrics. */
+  metrics: MetricsStore;
   /** Resolves if the database answers, rejects otherwise. Backs GET /health/db. */
   checkDatabase: () => Promise<void>;
   /** Optional override (the tests use cheaper Argon2 settings). Defaults to production settings. */
   passwordHasher?: PasswordHasher;
+  /** Optional override of the clock behind the metrics windows (tests). */
+  now?: () => Date;
 }
 
-export function createApp({ config, users, monitors, checkDatabase, passwordHasher }: AppDependencies): Express {
+export function createApp({
+  config,
+  users,
+  monitors,
+  metrics,
+  checkDatabase,
+  passwordHasher,
+  now,
+}: AppDependencies): Express {
   const app = express();
 
   app.use(helmet());
@@ -88,7 +102,9 @@ export function createApp({ config, users, monitors, checkDatabase, passwordHash
   );
 
   // Monitor management: every route in this router requires authentication.
-  app.use('/api/monitors', createMonitorRouter({ monitorService: createMonitorService({ monitors }), requireAuth }));
+  const monitorService = createMonitorService({ monitors });
+  const metricsService = createMetricsService({ monitors: monitorService, metrics, now });
+  app.use('/api/monitors', createMonitorRouter({ monitorService, metricsService, requireAuth }));
 
   // Must come last: unknown routes, then the single place where errors become responses.
   app.use(notFoundHandler);

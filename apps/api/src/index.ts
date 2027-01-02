@@ -11,6 +11,7 @@ import { createApp } from './app.js';
 import { ConfigError, loadConfig } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { createPrismaUserStore } from './modules/auth/user.repository.js';
+import { createPrismaMetricsStore } from './modules/metrics/metrics.repository.js';
 import { createPrismaMonitorStore } from './modules/monitors/monitor.repository.js';
 
 const port = Number(process.env.PORT ?? 4000);
@@ -40,6 +41,7 @@ const app = createApp({
   config,
   users: createPrismaUserStore(prisma),
   monitors: createPrismaMonitorStore(prisma),
+  metrics: createPrismaMetricsStore(prisma),
   checkDatabase: async () => {
     await prisma.$queryRaw`SELECT 1`;
   },

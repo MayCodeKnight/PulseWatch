@@ -1,11 +1,14 @@
 import { Router, type RequestHandler } from 'express';
 import { noStore } from '../../middleware/no-store.js';
 import { getAuth } from '../auth/auth.middleware.js';
+import { metricsQuerySchema } from '../metrics/metrics.schemas.js';
+import type { MetricsService } from '../metrics/metrics.service.js';
 import { createMonitorSchema, listMonitorsQuerySchema, updateMonitorSchema } from './monitor.schemas.js';
 import type { MonitorService } from './monitor.service.js';
 
 export interface MonitorRouterDeps {
   monitorService: MonitorService;
+  metricsService: MetricsService;
   requireAuth: RequestHandler;
 }
 
@@ -16,7 +19,7 @@ export interface MonitorRouterDeps {
  * The owner of every operation is `getAuth(req).userId` - the id from the verified token.
  * Nothing the client sends (body, query string, URL, headers) is ever used as the owner.
  */
-export function createMonitorRouter({ monitorService, requireAuth }: MonitorRouterDeps): Router {
+export function createMonitorRouter({ monitorService, metricsService, requireAuth }: MonitorRouterDeps): Router {
   const router = Router();
 
   router.use(noStore);
@@ -40,6 +43,12 @@ export function createMonitorRouter({ monitorService, requireAuth }: MonitorRout
   router.get('/:id', async (req, res) => {
     const monitor = await monitorService.get(getAuth(req).userId, req.params.id);
     res.status(200).json({ monitor });
+  });
+
+  // GET /api/monitors/:id/metrics?period=24h|7d|30d
+  router.get('/:id/metrics', async (req, res) => {
+    const { period } = metricsQuerySchema.parse(req.query);
+    res.status(200).json({ metrics: await metricsService.forMonitor(getAuth(req).userId, req.params.id, period) });
   });
 
   // PATCH /api/monitors/:id   (partial update; `isActive` pauses / resumes the monitor)
